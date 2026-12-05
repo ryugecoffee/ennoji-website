@@ -3,6 +3,13 @@
 // 必要な環境変数（Vercel のプロジェクト設定で登録）:
 //   - LINE_CHANNEL_ACCESS_TOKEN : LINE Messaging API のチャネルアクセストークン
 //   - LINE_USER_ID              : 通知先のユーザーID（または グループ/ルームID）
+//
+// 営業・勧誘対策:
+//   - 「営業・勧誘を目的としたお問い合わせではありません」の確認（notSales）が必須
+//   - 本文を lib/salesFilter.js でルールベース判定し、明らかな営業は 422 で拒否
+//     （外部API不使用。判定が曖昧な場合は送信を許可）
+
+const { classifyInquiry } = require('../lib/salesFilter');
 
 const TYPE_LABELS = {
   cemetery: '墓地分譲について',
@@ -45,6 +52,27 @@ module.exports = async function handler(req, res) {
 
   if (!name || !tel || !message) {
     return res.status(400).json({ error: 'お名前・電話・内容は必須です' });
+  }
+
+  // 営業・勧誘目的ではない旨の確認（必須）
+  const notSales = body.notSales;
+  if (!(notSales === true || notSales === 'true' || notSales === 'on' || notSales === '1')) {
+    return res.status(400).json({
+      error: '「営業・勧誘を目的としたお問い合わせではありません」にチェックしてください',
+      code: 'not_sales_required',
+    });
+  }
+
+  // 本文の営業・勧誘判定
+  const verdict = classifyInquiry({ name, email, type, message, kaimyo, seshu });
+  if (verdict.block) {
+    // 個人情報は記録せず、判定の根拠のみ記録
+    console.log('contact blocked as sales:', JSON.stringify({ score: verdict.score, signals: verdict.signals }));
+    return res.status(422).json({
+      error: '営業・広告・勧誘等を目的としたお問い合わせと判断されたため、送信できませんでした',
+      code: 'sales_detected',
+      categories: verdict.categories,
+    });
   }
 
   const typeLabel = TYPE_LABELS[type] || type || '（未選択）';

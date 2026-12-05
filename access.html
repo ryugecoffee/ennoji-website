@@ -189,6 +189,32 @@
     }
     .form-success.show { display: block; animation: fadeUp 0.6s ease forwards; }
 
+    /* 営業・勧誘お断りの注意書き */
+    .form-notice {
+      border-left: 2px solid var(--gold); padding: 0.8rem 1.1rem; margin-bottom: 2rem;
+      background: rgba(184,149,90,0.06); color: var(--cream);
+      font-size: 0.82rem; line-height: 1.9; letter-spacing: 0.05em; max-width: 640px;
+    }
+    .form-notice-bottom { margin: 0 0 1.2rem; }
+    /* 営業目的ではない旨の確認チェック */
+    .form-field.form-confirm label {
+      display: flex; align-items: flex-start; gap: 0.7rem; cursor: pointer;
+      font-family: inherit; font-size: 0.85rem; letter-spacing: 0.05em;
+      color: var(--cream); line-height: 1.7; margin-bottom: 0;
+    }
+    .form-field.form-confirm input[type="checkbox"] {
+      width: 1.1rem; height: 1.1rem; flex: 0 0 auto; margin: 0.3rem 0 0;
+      padding: 0; accent-color: var(--gold); cursor: pointer;
+    }
+    /* 送信エラー表示 */
+    .form-error {
+      display: none; margin-bottom: 1.2rem; padding: 1rem 1.2rem;
+      border: 1px solid #b5655a; background: rgba(181,101,90,0.08);
+      color: var(--cream); font-size: 0.85rem; line-height: 1.8; letter-spacing: 0.04em;
+    }
+    .form-error.show { display: block; }
+    .form-error ul { margin: 0.4rem 0 0 1.2rem; padding: 0; }
+
     @media (max-width: 720px) {
       .form-submit { width: 100%; }
     }
@@ -414,6 +440,9 @@
             <span data-lang="en">Inquiry Form</span>
             <span data-lang="zh">表单咨询</span>
           </h3>
+          <p class="form-notice">
+            <span data-lang="ja" class="active">当寺では、営業・広告・勧誘等を目的としたお問い合わせは固くお断りしております。</span><span data-lang="en">We strictly decline any inquiries made for the purpose of sales, advertising, or solicitation.</span><span data-lang="zh">本寺谢绝一切以推销、广告、招揽等为目的的咨询。</span>
+          </p>
           <form class="contact-form" id="contact-form" action="/api/contact" method="post">
             <div class="form-field">
               <label for="cf-name">
@@ -477,6 +506,19 @@
               </label>
               <textarea id="cf-message" name="message" required></textarea>
             </div>
+            <div class="form-field form-confirm">
+              <label for="cf-not-sales">
+                <input type="checkbox" id="cf-not-sales" name="notSales" value="true" required>
+                <span>
+                  <span data-lang="ja" class="active">営業・勧誘を目的としたお問い合わせではありません</span><span data-lang="en">This inquiry is not for sales or solicitation purposes</span><span data-lang="zh">本咨询并非以推销或招揽为目的</span>
+                  <span class="req"><span data-lang="ja" class="active">必須</span><span data-lang="en">Required</span><span data-lang="zh">必填</span></span>
+                </span>
+              </label>
+            </div>
+            <p class="form-notice form-notice-bottom">
+              <span data-lang="ja" class="active">当寺では、営業・広告・勧誘等を目的としたお問い合わせは固くお断りしております。</span><span data-lang="en">We strictly decline any inquiries made for the purpose of sales, advertising, or solicitation.</span><span data-lang="zh">本寺谢绝一切以推销、广告、招揽等为目的的咨询。</span>
+            </p>
+            <div class="form-error" id="form-error" role="alert" aria-live="assertive"></div>
             <button type="submit" class="form-submit">
               <span data-lang="ja" class="active">送信する</span><span data-lang="en">Send</span><span data-lang="zh">发送</span>
             </button>
@@ -511,6 +553,85 @@
       const success = document.getElementById('form-success');
       if (!form || !success) return;
       const submitBtn = form.querySelector('.form-submit');
+      const errorBox = document.getElementById('form-error');
+
+      // 送信拒否時のメッセージ（日本語・英語・中国語）
+      const ERROR_TEXT = {
+        sales_detected: {
+          ja: '営業・広告・勧誘等を目的としたお問い合わせと判断されたため、送信できませんでした。',
+          en: 'Your message could not be sent because it appears to be for sales, advertising, or solicitation purposes.',
+          zh: '您的咨询被判断为以推销、广告、招揽等为目的，因此无法发送。',
+        },
+        not_sales_required: {
+          ja: '「営業・勧誘を目的としたお問い合わせではありません」にチェックしてください。',
+          en: 'Please confirm that this inquiry is not for sales or solicitation purposes.',
+          zh: '请勾选“本咨询并非以推销或招揽为目的”。',
+        },
+        reasonsLead: {
+          ja: '判定の理由：',
+          en: 'Reason(s):',
+          zh: '判断理由：',
+        },
+        footer: {
+          ja: '入力内容はそのまま残っています。寺院へのご用件（墓地・葬儀・法事・塔婆供養・拝観・取材など）で誤って判定された場合は、表現を変えて再度お送りいただくか、お電話（0467-25-1095）にてご連絡ください。',
+          en: 'Your entries have been kept. If this is a genuine inquiry to the temple (cemetery, funeral, memorial service, stupa memorial, visit, press, etc.), please rephrase and try again, or call us at +81-467-25-1095.',
+          zh: '您填写的内容已保留。如果您的咨询与本寺事务相关（墓地、葬礼、法事、塔婆供养、参观、采访等）却被误判，请修改表述后重新发送，或致电 0467-25-1095 与我们联系。',
+        },
+      };
+      const CATEGORY_TEXT = {
+        seo: { ja: 'SEO対策・検索順位に関する売り込み', en: 'SEO / search-ranking services', zh: 'SEO・搜索排名相关推销' },
+        advertising: { ja: '広告掲載・広告運用のご案内', en: 'Advertising placement or ad services', zh: '广告投放・广告服务' },
+        attraction: { ja: '集客・売上向上サービスのご案内', en: 'Customer acquisition / sales growth services', zh: '获客・提升销量服务' },
+        salesOutsourcing: { ja: '営業代行・アポイント獲得サービス', en: 'Sales outsourcing / appointment setting', zh: '销售外包・代运营' },
+        webProduction: { ja: 'ホームページ制作・SNS運用等の売り込み', en: 'Website production / social media services', zh: '网站建设・社交媒体运营推销' },
+        finance: { ja: '補助金・資金調達・コスト削減等のご案内', en: 'Subsidies, financing or cost-cutting offers', zh: '补助金・融资・降低成本等推销' },
+        productPitch: { ja: '商品・サービスの売り込み', en: 'Product or service promotion', zh: '产品・服务推销' },
+      };
+      function currentLang() {
+        const l = localStorage.getItem('ennoji-lang');
+        return l === 'en' || l === 'zh' ? l : 'ja';
+      }
+      function hideError() {
+        if (!errorBox) return;
+        errorBox.classList.remove('show');
+        errorBox.textContent = '';
+      }
+      function showError(code, categories) {
+        if (!errorBox) return;
+        const active = currentLang();
+        errorBox.textContent = '';
+        const cats = (categories || []).filter(function (c) { return CATEGORY_TEXT[c]; });
+        // 言語切替（setLang）に追従するよう3言語分を data-lang 付きで生成
+        ['ja', 'en', 'zh'].forEach(function (lang) {
+          const block = document.createElement('div');
+          block.setAttribute('data-lang', lang);
+          if (lang === active) block.classList.add('active');
+          const main = document.createElement('p');
+          main.textContent = (ERROR_TEXT[code] || ERROR_TEXT.sales_detected)[lang];
+          block.appendChild(main);
+          if (code === 'sales_detected') {
+            if (cats.length) {
+              const lead = document.createElement('p');
+              lead.textContent = ERROR_TEXT.reasonsLead[lang];
+              const ul = document.createElement('ul');
+              cats.forEach(function (c) {
+                const li = document.createElement('li');
+                li.textContent = CATEGORY_TEXT[c][lang];
+                ul.appendChild(li);
+              });
+              block.appendChild(lead);
+              block.appendChild(ul);
+            }
+            const foot = document.createElement('p');
+            foot.style.marginTop = '0.6rem';
+            foot.textContent = ERROR_TEXT.footer[lang];
+            block.appendChild(foot);
+          }
+          errorBox.appendChild(block);
+        });
+        errorBox.classList.add('show');
+        errorBox.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
 
       // 種別ボタンの選択 ＆ 塔婆供養フィールドの表示切替
       const typeInput = document.getElementById('cf-type');
@@ -546,6 +667,7 @@
       form.addEventListener('submit', async function (e) {
         e.preventDefault();
         if (!form.checkValidity()) { form.reportValidity(); return; }
+        hideError();
         if (submitBtn) submitBtn.disabled = true;
         try {
           const isTouba = typeInput.value === 'touba';
@@ -557,12 +679,23 @@
             message: form.message.value,
             kaimyo: isTouba ? form.kaimyo.value : '',
             seshu: isTouba ? form.seshu.value : '',
+            notSales: form.notSales.checked,
           };
           const res = await fetch(form.action, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(payload),
           });
+          if (res.status === 400 || res.status === 422) {
+            // 営業判定などによる送信拒否：理由を表示し、入力内容は保持する
+            let data = {};
+            try { data = await res.json(); } catch (_) { /* noop */ }
+            if (data.code === 'sales_detected' || data.code === 'not_sales_required') {
+              showError(data.code, data.categories);
+              if (submitBtn) submitBtn.disabled = false;
+              return;
+            }
+          }
           if (!res.ok) throw new Error('送信に失敗しました');
           form.style.display = 'none';
           success.classList.add('show');
